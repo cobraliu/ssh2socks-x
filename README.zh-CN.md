@@ -83,7 +83,7 @@ ssh2socks --help
 | --- | --- |
 | Windows | `*_x64-setup.exe`（NSIS 安装包）、`*.msi`、`*_portable.exe`（免安装单文件） |
 | macOS | `*_universal.dmg`、`*_macos_universal.app.zip`（Intel + Apple Silicon） |
-| Linux | `*.AppImage`、`*.deb`、`*.rpm`、`*_linux_x64`（裸二进制） |
+| Linux（x64 和 arm64） | `*.AppImage`、`*.deb`、`*.rpm`、`*_linux_x64` / `*_linux_arm64`（裸二进制） |
 
 > macOS 包未经公证。首次打开请右键 → 打开，或执行 `xattr -cr /Applications/ssh2socks.app`。
 

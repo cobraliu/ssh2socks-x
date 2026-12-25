@@ -83,7 +83,7 @@ Get the artifacts of any build from [Actions](../../actions), or releases from [
 | --- | --- |
 | Windows | `*_x64-setup.exe` (NSIS installer), `*.msi`, `*_portable.exe` (single portable file) |
 | macOS | `*_universal.dmg`, `*_macos_universal.app.zip` (Intel + Apple Silicon) |
-| Linux | `*.AppImage`, `*.deb`, `*.rpm`, `*_linux_x64` (plain binary) |
+| Linux (x64 and arm64) | `*.AppImage`, `*.deb`, `*.rpm`, `*_linux_x64` / `*_linux_arm64` (plain binary) |
 
 > The macOS build is not notarized. The first time, right-click the app → Open, or run `xattr -cr /Applications/ssh2socks.app`.
 
