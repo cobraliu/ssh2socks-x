@@ -1339,7 +1339,18 @@ mod tests {
         assert_eq!(url, "http://127.0.0.1:18080/");
         mgr.stop("r");
 
-        std::fs::remove_dir_all(dir).unwrap();
+        // Stopping is asynchronous and still rewrites the run file (the ssh
+        // is being forgotten), so wait for it; a file written in the middle
+        // of the removal makes that fail with "directory not empty".
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while mgr.lock().runtimes["r"].state != TunnelState::Stopped {
+            assert!(Instant::now() < deadline, "{}", mgr.logs("r").join("\n"));
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        while let Err(e) = std::fs::remove_dir_all(&dir) {
+            assert!(Instant::now() < deadline, "{e}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     /// A connection that dies mid-way says how far it got, and ssh's `-v`
