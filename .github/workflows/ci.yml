@@ -2,7 +2,7 @@ name: ci
 
 # check  : fmt + clippy + tests (Linux)
 # test   : clippy + tests on Windows and macOS (process trees, job objects)
-# build  : Windows / macOS (universal) / Linux bundles, uploaded as artifacts
+# build  : Windows / macOS (universal) / Linux (x64, arm64) bundles, uploaded as artifacts
 # release: on a v* tag, attach every bundle to a GitHub Release
 
 on:
@@ -87,6 +87,11 @@ jobs:
             rust_targets: ""
             args: "--bundles deb,rpm,appimage"
             out: src-tauri/target/release
+          - name: linux-arm64
+            os: ubuntu-22.04-arm
+            rust_targets: ""
+            args: "--bundles deb,rpm,appimage"
+            out: src-tauri/target/release
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -130,7 +135,8 @@ jobs:
               cp "$out"/bundle/deb/*.deb dist/
               cp "$out"/bundle/rpm/*.rpm dist/
               cp "$out"/bundle/appimage/*.AppImage dist/
-              cp "$out/ssh2socks" "dist/ssh2socks_${ver}_linux_x64"
+              name="${{ matrix.name }}"
+              cp "$out/ssh2socks" "dist/ssh2socks_${ver}_${name/-/_}"
               ;;
           esac
           ls -l dist
