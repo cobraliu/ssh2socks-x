@@ -596,7 +596,22 @@ fn usage() -> String {
 
 fn main() {
     match std::env::args().nth(1).as_deref() {
-        Some("tui" | "--tui") => std::process::exit(tui::run()),
+        Some("tui" | "--tui") => {
+            let pause =
+                || platform::pause_console(&tr!("按 Enter 关闭窗口。", "Press Enter to close."));
+            // A panic ends the program (and its console window) at once.
+            let report = std::panic::take_hook();
+            std::panic::set_hook(Box::new(move |info| {
+                ratatui::restore();
+                report(info);
+                pause();
+            }));
+            let code = tui::run();
+            if code != 0 {
+                pause();
+            }
+            std::process::exit(code)
+        }
         Some("-h" | "--help" | "help") => platform::print_to_console(&usage()),
         Some("-V" | "--version") => {
             platform::print_to_console(&format!("ssh2socks {}\n", env!("CARGO_PKG_VERSION")))

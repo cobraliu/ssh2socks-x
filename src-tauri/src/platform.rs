@@ -18,13 +18,57 @@ pub fn hide_console(_cmd: &mut Command) {}
 /// and would read the keys as well.)
 #[cfg(windows)]
 pub fn open_console() {
+    use std::os::windows::io::IntoRawHandle;
+    use windows_sys::Win32::System::Console::{
+        AllocConsole, SetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+    };
+    // Fails when there already is a console (a debug build): keep that one.
+    if unsafe { AllocConsole() } == 0 {
+        return;
+    }
+    OWN_CONSOLE.store(true, std::sync::atomic::Ordering::Relaxed);
+    // The standard handles are whatever the program was started with (none,
+    // or the launching shell's, which are not ours to use), so point them at
+    // the new console; otherwise nothing is a terminal and nothing shows.
+    let open = |name: &str| {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(name)
+            .ok()
+            .map(|f| f.into_raw_handle())
+    };
     unsafe {
-        windows_sys::Win32::System::Console::AllocConsole();
+        if let Some(input) = open("CONIN$") {
+            SetStdHandle(STD_INPUT_HANDLE, input as _);
+        }
+        if let Some(output) = open("CONOUT$") {
+            SetStdHandle(STD_OUTPUT_HANDLE, output as _);
+        }
+        if let Some(error) = open("CONOUT$") {
+            SetStdHandle(STD_ERROR_HANDLE, error as _);
+        }
     }
 }
 
 #[cfg(not(windows))]
 pub fn open_console() {}
+
+#[cfg(windows)]
+static OWN_CONSOLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The console window from `open_console` closes with the program, taking
+/// any error message with it: wait for Enter first.
+#[cfg(windows)]
+pub fn pause_console(prompt: &str) {
+    if OWN_CONSOLE.load(std::sync::atomic::Ordering::Relaxed) {
+        eprintln!("\n{prompt}");
+        let _ = std::io::stdin().read_line(&mut String::new());
+    }
+}
+
+#[cfg(not(windows))]
+pub fn pause_console(_prompt: &str) {}
 
 /// Print to the terminal the program was started from (`--help`).
 #[cfg(windows)]
