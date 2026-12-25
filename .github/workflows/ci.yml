@@ -99,7 +99,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf file
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf file xdg-utils libfuse2
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.rust_targets }}
@@ -113,7 +113,10 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Build
-        run: npx tauri build ${{ matrix.args }}
+        # The AppImage tools are AppImages themselves; not every runner image has FUSE.
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: npx tauri build --verbose ${{ matrix.args }}
       - name: Collect artifacts
         shell: bash
         run: |
