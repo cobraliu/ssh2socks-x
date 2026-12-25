@@ -201,7 +201,7 @@ impl Form {
     fn fields(&self) -> Vec<Field> {
         let mut fields = vec![Field::Name, Field::Host, Field::Kind, Field::Port];
         match self.kind {
-            TunnelKind::Socks => fields.push(Field::ProbeUrl),
+            TunnelKind::Socks | TunnelKind::Http => fields.push(Field::ProbeUrl),
             TunnelKind::Local => fields.extend([Field::TargetHost, Field::RemotePort]),
             TunnelKind::Remote => fields.push(Field::RemotePort),
         }
@@ -275,6 +275,10 @@ impl Form {
                     "←/→ 切换。本机开一个 SOCKS5 代理（ssh -D）",
                     "←/→ changes it. A SOCKS5 proxy on this machine (ssh -D)"
                 ),
+                TunnelKind::Http => tr!(
+                    "←/→ 切换。本机开一个 HTTP 代理，背后是 ssh -D 的 SOCKS5",
+                    "←/→ changes it. An HTTP proxy on this machine, in front of ssh -D's SOCKS5"
+                ),
                 TunnelKind::Local => tr!(
                     "←/→ 切换。把服务器一侧的端口映射到本机（ssh -L）",
                     "←/→ changes it. A port on the server side, mapped to this machine (ssh -L)"
@@ -308,10 +312,14 @@ impl Form {
     fn cycle(&mut self, forward: bool) {
         match self.focus {
             Field::Kind => {
-                const KINDS: [TunnelKind; 3] =
-                    [TunnelKind::Socks, TunnelKind::Local, TunnelKind::Remote];
+                const KINDS: [TunnelKind; 4] = [
+                    TunnelKind::Socks,
+                    TunnelKind::Http,
+                    TunnelKind::Local,
+                    TunnelKind::Remote,
+                ];
                 let at = KINDS.iter().position(|k| *k == self.kind).unwrap_or(0);
-                self.kind = KINDS[if forward { at + 1 } else { at + 2 } % 3];
+                self.kind = KINDS[if forward { at + 1 } else { at + 3 } % 4];
             }
             Field::Host if !self.hosts.is_empty() => {
                 let n = self.hosts.len();
@@ -367,7 +375,7 @@ impl Form {
             kind: self.kind,
             port: self.port.parse().unwrap_or(0),
             remote_port: match self.kind {
-                TunnelKind::Socks => 0,
+                TunnelKind::Socks | TunnelKind::Http => 0,
                 _ => self.remote_port.parse().unwrap_or(0),
             },
             target_host: self.target_host.clone(),
@@ -892,6 +900,7 @@ fn centered(area: Rect, width: u16, height: u16) -> Rect {
 fn kind_label(kind: TunnelKind) -> String {
     match kind {
         TunnelKind::Socks => "SOCKS5".into(),
+        TunnelKind::Http => "HTTP".into(),
         TunnelKind::Local => tr!("本地转发", "Local"),
         TunnelKind::Remote => tr!("远程转发", "Remote"),
     }
@@ -1018,6 +1027,15 @@ mod tests {
         assert_eq!(form.host, "a");
 
         form.focus = Field::Kind;
+        form.cycle(true);
+        assert_eq!(form.kind, TunnelKind::Http);
+        assert!(form.fields().contains(&Field::ProbeUrl));
+        form.cycle(false);
+        assert_eq!(form.kind, TunnelKind::Socks);
+        form.cycle(false);
+        assert_eq!(form.kind, TunnelKind::Remote);
+        form.cycle(true);
+        form.cycle(true);
         form.cycle(true);
         assert_eq!(form.kind, TunnelKind::Local);
         assert!(!form.fields().contains(&Field::ProbeUrl));

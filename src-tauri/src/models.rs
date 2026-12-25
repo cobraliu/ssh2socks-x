@@ -31,12 +31,19 @@ pub enum TunnelKind {
     Local,
     /// `ssh -R`: server `0.0.0.0:remote_port` -> local `127.0.0.1:port`.
     Remote,
+    /// A local HTTP proxy, in front of an `ssh -D` on a port of our choosing.
+    Http,
 }
 
 impl TunnelKind {
     /// Whether ssh listens on the local `port` (vs. connecting to it).
     pub fn listens_locally(self) -> bool {
-        matches!(self, TunnelKind::Socks | TunnelKind::Local)
+        !matches!(self, TunnelKind::Remote)
+    }
+
+    /// A proxy (as opposed to a forward of one fixed port).
+    pub fn is_proxy(self) -> bool {
+        matches!(self, TunnelKind::Socks | TunnelKind::Http)
     }
 }
 
@@ -51,7 +58,7 @@ pub struct Tunnel {
     pub host: String,
     #[serde(default)]
     pub kind: TunnelKind,
-    /// Socks/Local: the local listen port. Remote: the local service port.
+    /// Socks/Http/Local: the local listen port. Remote: the local service port.
     pub port: u16,
     /// Local: target port on the server side. Remote: port opened on the server.
     #[serde(default)]

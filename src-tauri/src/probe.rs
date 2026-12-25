@@ -92,7 +92,7 @@ fn parse_url(url: &str) -> Option<Target> {
     })
 }
 
-async fn socks5_connect(proxy_port: u16, host: &str, port: u16) -> Result<TcpStream, String> {
+pub async fn socks5_connect(proxy_port: u16, host: &str, port: u16) -> Result<TcpStream, String> {
     let mut sock = TcpStream::connect(("127.0.0.1", proxy_port))
         .await
         .map_err(|e| {

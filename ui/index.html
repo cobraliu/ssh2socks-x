@@ -150,6 +150,7 @@
         <span class="label">类型</span>
         <div class="seg" role="radiogroup">
           <label><input type="radio" name="kind" value="socks" /> SOCKS5 代理</label>
+          <label><input type="radio" name="kind" value="http" /> HTTP 代理</label>
           <label><input type="radio" name="kind" value="local" /> 本地转发</label>
           <label><input type="radio" name="kind" value="remote" /> 远程转发</label>
         </div>
@@ -163,8 +164,8 @@
         <input id="target" data-kinds="local" autocomplete="off" placeholder="127.0.0.1（或服务器所在局域网的 IP）" />
         <label for="rport" id="rport-label" data-kinds="local remote">目标端口</label>
         <input id="rport" data-kinds="local remote" type="number" min="1" max="65535" />
-        <label for="probe" data-kinds="socks">探测地址</label>
-        <input id="probe" data-kinds="socks" autocomplete="off" />
+        <label for="probe" data-kinds="socks http">探测地址</label>
+        <input id="probe" data-kinds="socks http" autocomplete="off" />
         <span></span>
         <label class="check"><input id="auto" type="checkbox" /> 进程退出时自动重连</label>
         <span></span>
@@ -181,7 +182,7 @@
   <dialog id="use-dialog" class="wide-dialog">
     <form method="dialog">
       <h2 id="use-title">使用代理</h2>
-      <div class="use-section">
+      <div class="use-section" id="sysproxy-section">
         <div class="use-head">
           <strong>系统代理</strong>
           <button type="button" id="sysproxy-toggle" class="btn primary small">设为系统代理</button>
@@ -190,7 +191,7 @@
       </div>
       <div class="use-section">
         <strong>终端 / 命令行</strong>
-        <p class="help" data-i18n-html="socks5h">用 <code>socks5h</code> 让域名也在服务器端解析。只对设置后启动的程序生效。</p>
+        <p class="help" id="socks5h-help" data-i18n-html="socks5h">用 <code>socks5h</code> 让域名也在服务器端解析。只对设置后启动的程序生效。</p>
         <div id="snippets" class="snippets"></div>
       </div>
       <div class="dialog-actions">

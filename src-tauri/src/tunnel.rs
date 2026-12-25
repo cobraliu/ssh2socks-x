@@ -132,7 +132,8 @@ enum Outcome {
     Kicked,
 }
 
-pub fn ssh_args(t: &Tunnel) -> Vec<String> {
+/// `socks_port`: where `ssh -D` listens, for the kinds that use it.
+pub fn ssh_args(t: &Tunnel, socks_port: u16) -> Vec<String> {
     let mut args: Vec<String> = [
         "-N",
         "-T",
@@ -160,7 +161,9 @@ pub fn ssh_args(t: &Tunnel) -> Vec<String> {
     .collect();
     let target = crate::probe::host_for_url(&t.target_host);
     match t.kind {
-        TunnelKind::Socks => args.extend(["-D".into(), format!("127.0.0.1:{}", t.port)]),
+        TunnelKind::Socks | TunnelKind::Http => {
+            args.extend(["-D".into(), format!("127.0.0.1:{socks_port}")])
+        }
         TunnelKind::Local => args.extend([
             "-L".into(),
             format!("127.0.0.1:{}:{}:{}", t.port, target, t.remote_port),
@@ -186,6 +189,7 @@ pub fn describe(t: &Tunnel) -> String {
             "SOCKS5 proxy 127.0.0.1:{}",
             t.port
         ),
+        TunnelKind::Http => tr!("HTTP 代理 127.0.0.1:{}", "HTTP proxy 127.0.0.1:{}", t.port),
         TunnelKind::Local => tr!(
             "127.0.0.1:{} → 服务器上的 {}:{}",
             "127.0.0.1:{} → {}:{} on the server",
@@ -247,6 +251,21 @@ async fn resolve_hostname(ssh_program: &str, alias: &str) -> String {
 /// bind fails on any existing listener.
 pub fn port_free(port: u16) -> bool {
     std::net::TcpListener::bind(("127.0.0.1", port)).is_ok()
+}
+
+/// A port nothing listens on right now, picked by the system.
+fn unused_port() -> Option<u16> {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).ok()?;
+    Some(listener.local_addr().ok()?.port())
+}
+
+/// Ends the task when the value goes away.
+struct AbortOnDrop(tauri::async_runtime::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 async fn port_open(port: u16) -> bool {
@@ -350,9 +369,9 @@ impl Manager {
             .tunnel(id)
             .ok_or_else(|| tr!("隧道不存在", "Tunnel not found"))?;
         match tunnel.kind {
-            TunnelKind::Socks => Err(tr!(
-                "SOCKS 代理没有可打开的网页地址",
-                "A SOCKS proxy has no web address to open"
+            TunnelKind::Socks | TunnelKind::Http => Err(tr!(
+                "代理没有可打开的网页地址",
+                "A proxy has no web address to open"
             )),
             TunnelKind::Local => Ok(format!("http://127.0.0.1:{}/", tunnel.port)),
             TunnelKind::Remote => {
@@ -643,7 +662,22 @@ impl Manager {
             () = crate::jumps::trust(&self.ssh_program, &tunnel.host, &log) => {}
             () = wait_stop(stop) => return Outcome::Stopped,
         }
-        let args = ssh_args(tunnel);
+        // An HTTP proxy is ours; ssh's SOCKS proxy behind it gets a port
+        // nobody else needs to know.
+        let socks_port = match tunnel.kind {
+            TunnelKind::Http => match unused_port() {
+                Some(port) => port,
+                None => {
+                    self.note(
+                        id,
+                        &tr!("找不到可用的本地端口", "No free local port to use"),
+                    );
+                    return Outcome::Failed;
+                }
+            },
+            _ => tunnel.port,
+        };
+        let args = ssh_args(tunnel, socks_port);
         let mut cmd = Command::new(&self.ssh_program);
         cmd.args(&args)
             .stdin(Stdio::null())
@@ -709,7 +743,7 @@ impl Manager {
             if tunnel.kind.listens_locally() {
                 loop {
                     sleep(PORT_POLL).await;
-                    if port_open(tunnel.port).await {
+                    if port_open(socks_port).await {
                         break;
                     }
                 }
@@ -796,6 +830,31 @@ impl Manager {
             Event::Ready | Event::Probe | Event::Tick => {}
         }
 
+        // Dropped, and with it the listener and its connections, on every
+        // way out of this attempt.
+        let _http = if tunnel.kind == TunnelKind::Http {
+            match tokio::net::TcpListener::bind(("127.0.0.1", tunnel.port)).await {
+                Ok(listener) => Some(AbortOnDrop(tauri::async_runtime::spawn(
+                    crate::httpproxy::serve(listener, socks_port),
+                ))),
+                Err(e) => {
+                    self.note(
+                        id,
+                        &tr!(
+                            "无法监听本地端口 {}：{}",
+                            "Could not listen on local port {}: {}",
+                            tunnel.port,
+                            e
+                        ),
+                    );
+                    self.kill(id, child, tree).await;
+                    return Outcome::Failed;
+                }
+            }
+        } else {
+            None
+        };
+
         *attempts = 0;
         self.set_state(id, TunnelState::Connected);
         self.log(id, &tr!("已就绪：{}", "Ready: {}", describe(tunnel)));
@@ -810,7 +869,7 @@ impl Manager {
                 why = wait_kick(kick, tunnel.auto_reconnect, true) => Event::Kick(why),
             };
             match event {
-                Event::Probe | Event::Ready | Event::Tick => self.spawn_probe(tunnel),
+                Event::Probe | Event::Ready | Event::Tick => self.spawn_probe(tunnel, socks_port),
                 Event::Exited(status) => return self.exited(id, status),
                 Event::Stop => return self.kill(id, child, tree).await,
                 Event::Kick(why) => return self.restart(id, why, child, tree).await,
@@ -854,14 +913,14 @@ impl Manager {
         Outcome::Kicked
     }
 
-    fn spawn_probe(self: &Arc<Self>, tunnel: &Tunnel) {
+    fn spawn_probe(self: &Arc<Self>, tunnel: &Tunnel, socks_port: u16) {
         let me = Arc::clone(self);
         let tunnel = tunnel.clone();
         tauri::async_runtime::spawn(async move {
             let id = tunnel.id.clone();
             let result = match tunnel.kind {
-                TunnelKind::Socks => {
-                    probe::run_probe(tunnel.port, &tunnel.probe_url, probe::PROBE_TIMEOUT).await
+                TunnelKind::Socks | TunnelKind::Http => {
+                    probe::run_probe(socks_port, &tunnel.probe_url, probe::PROBE_TIMEOUT).await
                 }
                 TunnelKind::Local => {
                     let target = format!(
@@ -1084,10 +1143,17 @@ mod tests {
             auto_start: false,
             id: "x".into(),
         };
-        let args = ssh_args(&t);
+        let args = ssh_args(&t, t.port);
         assert_eq!(&args[args.len() - 3..], ["-D", "127.0.0.1:1081", "myhost"]);
         assert!(args.contains(&"BatchMode=yes".to_string()));
         assert!(args.contains(&"StrictHostKeyChecking=accept-new".to_string()));
+
+        // The HTTP proxy is ours; ssh listens on the port it is told.
+        let http = Tunnel {
+            kind: TunnelKind::Http,
+            ..t.clone()
+        };
+        assert_eq!(ssh_args(&http, 40_123)[args.len() - 2], "127.0.0.1:40123");
 
         let local = Tunnel {
             kind: TunnelKind::Local,
@@ -1095,7 +1161,7 @@ mod tests {
             target_host: "192.168.1.10".into(),
             ..t.clone()
         };
-        let args = ssh_args(&local);
+        let args = ssh_args(&local, 0);
         assert_eq!(
             &args[args.len() - 3..],
             ["-L", "127.0.0.1:1081:192.168.1.10:80", "myhost"]
@@ -1107,7 +1173,7 @@ mod tests {
             remote_port: 8080,
             ..t
         };
-        let args = ssh_args(&remote);
+        let args = ssh_args(&remote, 0);
         assert_eq!(
             &args[args.len() - 3..],
             ["-R", "0.0.0.0:8080:127.0.0.1:3000", "myhost"]
@@ -1310,6 +1376,52 @@ mod tests {
         mgr.stop("e2e");
         wait(TunnelState::Stopped, 5);
         drop(blocker);
+
+        // HTTP proxy: ours on the tunnel's port, ssh's SOCKS on another one;
+        // it answers while connected and goes away with the tunnel.
+        let http = Tunnel {
+            name: "h".into(),
+            host: "fake".into(),
+            kind: TunnelKind::Http,
+            port,
+            remote_port: 0,
+            target_host: "127.0.0.1".into(),
+            probe_url: "http://127.0.0.1/".into(),
+            auto_reconnect: false,
+            auto_start: false,
+            id: "h".into(),
+        };
+        let mgr = Manager::with_program(None, vec![http], fake.to_str().unwrap());
+        let hstate = || mgr.lock().runtimes["h"].state;
+        mgr.start("h");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while hstate() != TunnelState::Connected {
+            assert!(Instant::now() < deadline, "{}", mgr.logs("h").join("\n"));
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let hlogs = mgr.logs("h").join("\n");
+        assert!(hlogs.contains("已就绪：HTTP 代理"), "{hlogs}");
+        assert!(!hlogs.contains(&format!("-D 127.0.0.1:{port} ")), "{hlogs}");
+        let ask = |request: &str| {
+            use std::io::{Read, Write};
+            let mut sock = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+            sock.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            sock.write_all(request.as_bytes()).unwrap();
+            let mut reply = String::new();
+            let _ = sock.read_to_string(&mut reply);
+            reply
+        };
+        let direct = ask("GET / HTTP/1.1\r\nHost: x\r\n\r\n");
+        assert!(direct.starts_with("HTTP/1.1 400 "), "{direct}");
+        // The fake ssh hangs up on every SOCKS client.
+        let through = ask("CONNECT example.com:443 HTTP/1.1\r\n\r\n");
+        assert!(through.starts_with("HTTP/1.1 502 "), "{through}");
+        mgr.stop("h");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while hstate() != TunnelState::Stopped || !port_free(port) {
+            assert!(Instant::now() < deadline, "{}", mgr.logs("h").join("\n"));
+            std::thread::sleep(Duration::from_millis(50));
+        }
 
         // Remote forward: ready once ssh reports success; debug lines are
         // not logged, the resolved server address is used for the URL.

@@ -4,6 +4,7 @@
 #[macro_use]
 mod i18n;
 mod autostart;
+mod httpproxy;
 mod jumps;
 mod keygen;
 mod keys;
@@ -98,7 +99,7 @@ pub(crate) fn check_tunnel(input: TunnelInput) -> Result<Tunnel, String> {
     if name.is_empty() {
         return Err(tr!("请填写隧道名称。", "Enter a tunnel name."));
     }
-    if input.port == 0 || (input.kind != TunnelKind::Socks && input.remote_port == 0) {
+    if input.port == 0 || (!input.kind.is_proxy() && input.remote_port == 0) {
         return Err(tr!(
             "端口必须在 1–65535 之间。",
             "Ports must be between 1 and 65535."

@@ -70,6 +70,8 @@ const EN = {
   ":{rport} → 本机:{port}": ":{rport} → local:{port}",
   "服务器 0.0.0.0:{rport} → 本机 127.0.0.1:{port}": "server 0.0.0.0:{rport} → local 127.0.0.1:{port}",
   "SOCKS5 代理地址：127.0.0.1:{port}": "SOCKS5 proxy: 127.0.0.1:{port}",
+  "HTTP 代理地址：127.0.0.1:{port}": "HTTP proxy: 127.0.0.1:{port}",
+  "复制终端里的代理设置": "Copy proxy settings for the terminal",
 
   // tunnel editor
   "新建隧道": "New tunnel",
@@ -80,6 +82,10 @@ const EN = {
   "本地转发": "Local forward",
   "远程转发": "Remote forward",
   "本地 SOCKS 端口": "Local SOCKS port",
+  "HTTP 代理": "HTTP proxy",
+  "本地 HTTP 端口": "Local HTTP port",
+  "在本机开一个 HTTP 代理，流量经服务器出去。给只支持 HTTP 代理的程序用（内部仍是 ssh 的 SOCKS5）。":
+    "Opens an HTTP proxy on this machine; traffic leaves through the server. For programs that only take an HTTP proxy (ssh's SOCKS5 is still what carries it).",
   "本机端口": "Local port",
   "本机服务端口": "Local service port",
   "目标地址": "Target host",

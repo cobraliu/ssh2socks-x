@@ -8,8 +8,9 @@ Written in Rust with Tauri v2. Installers and binaries are a few MB. Runs on Win
 ## Features
 
 - Reads hosts from `~/.ssh/config`, including `Include` files, with search
-- Three tunnel types:
+- Four tunnel types:
   - **SOCKS5 proxy**: opens a SOCKS5 proxy on this machine; traffic leaves through the server
+  - **HTTP proxy**: the same, as an HTTP proxy (`CONNECT` and plain `http://` requests), for programs that don't take a SOCKS proxy. The app listens on the port you choose and passes everything on to an `ssh -D` SOCKS5 proxy it starts on a private port
   - **Local forward**: maps a port on the server, or on the server's LAN, to `127.0.0.1:<port>` on this machine
   - **Remote forward**: publishes a local port on the server's `0.0.0.0:<port>` so others can reach it
   - Both forward types have an "Open" button that opens the http address in your browser
@@ -23,8 +24,9 @@ Written in Rust with Tauri v2. Installers and binaries are a few MB. Runs on Win
   - Set it as the system proxy in one click. The current settings are saved first and put back when the tunnel stops, when the app quits, or on the next launch if it crashed. A setting someone else changed in the meantime is left as it is
   - Windows: WinINet settings (`socks=127.0.0.1:<port>`, used by Edge, Chrome and most apps). macOS: the SOCKS proxy of every enabled network service (`networksetup`). Linux: GNOME-based desktops (`gsettings`)
   - Copy ready-made settings for bash / zsh, PowerShell, cmd, git and curl (`socks5h://`, so host names are resolved on the server too)
+  - An HTTP proxy has the same button with `http://127.0.0.1:<port>` settings (`http_proxy` / `https_proxy`); setting the system proxy is for SOCKS tunnels only
 - Health check every 30 seconds:
-  - SOCKS: fetches the probe URL through the proxy. An `http://` URL gets a full HTTP request; for `https://` a successful SOCKS CONNECT counts as up (no TLS handshake)
+  - SOCKS and HTTP proxy: fetches the probe URL through the proxy. An `http://` URL gets a full HTTP request; for `https://` a successful SOCKS CONNECT counts as up (no TLS handshake)
   - Local forward: checks whether a forwarded connection is dropped right away (which happens when the server can't reach the target)
   - Remote forward: checks that the local service is running, then connects to `server:port` from this machine
 - Errors show up right away: every log line is timestamped, the list shows the latest error, and a connection that isn't up after 10 seconds is noted in the log. After 45 seconds the attempt is abandoned and retried

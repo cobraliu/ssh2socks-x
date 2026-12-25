@@ -13,6 +13,12 @@ const KINDS = {
     help: "在本机开一个 SOCKS5 代理，流量经服务器出去。",
     firstPort: 1080,
   },
+  http: {
+    tag: "HTTP",
+    portLabel: "本地 HTTP 端口",
+    help: "在本机开一个 HTTP 代理，流量经服务器出去。给只支持 HTTP 代理的程序用（内部仍是 ssh 的 SOCKS5）。",
+    firstPort: 8118,
+  },
   local: {
     tag: "本地转发",
     portLabel: "本机端口",
@@ -29,6 +35,7 @@ const KINDS = {
   },
 };
 
+const isProxy = (kind) => kind === "socks" || kind === "http";
 const hostPort = (h, p) => (h.includes(":") ? `[${h}]:${p}` : `${h}:${p}`);
 
 function mappingOf(v) {
@@ -39,6 +46,8 @@ function mappingOf(v) {
     case "remote":
       return [t(":{rport} → 本机:{port}", { rport: v.remote_port, port: v.port }),
         t("服务器 0.0.0.0:{rport} → 本机 127.0.0.1:{port}", { rport: v.remote_port, port: v.port })];
+    case "http":
+      return [`127.0.0.1:${v.port}`, t("HTTP 代理地址：127.0.0.1:{port}", { port: v.port })];
     default:
       return [`127.0.0.1:${v.port}`, t("SOCKS5 代理地址：127.0.0.1:{port}", { port: v.port })];
   }
@@ -158,7 +167,7 @@ function updateRow(v) {
   }
   addr.title = mapTitle;
   const open = row.querySelector(".open");
-  open.hidden = v.kind === "socks";
+  open.hidden = isProxy(v.kind);
   open.disabled = v.state !== "connected";
   const [text, cls] = healthOf(v);
   const health = row.querySelector(".health");
@@ -168,9 +177,9 @@ function updateRow(v) {
   row.querySelector(".toggle").textContent = isActive(v) ? t("停止") : t("连接");
   open.textContent = t("打开");
   const use = row.querySelector(".use");
-  use.hidden = v.kind !== "socks";
+  use.hidden = !isProxy(v.kind);
   use.textContent = t("使用…");
-  use.title = t("设为系统代理，或复制终端里的代理设置");
+  use.title = v.kind === "http" ? t("复制终端里的代理设置") : t("设为系统代理，或复制终端里的代理设置");
   open.title = t("在浏览器中打开");
   row.querySelector(".edit").textContent = t("编辑");
   row.querySelector(".delete").textContent = t("删除");
@@ -329,8 +338,8 @@ async function submitEditor() {
   const kind = currentKind();
   const valid = (p) => Number.isInteger(p) && p >= 1 && p <= 65535;
   const port = Number($("port").value);
-  const remotePort = kind === "socks" ? 0 : Number($("rport").value);
-  if (!valid(port) || (kind !== "socks" && !valid(remotePort))) {
+  const remotePort = isProxy(kind) ? 0 : Number($("rport").value);
+  if (!valid(port) || (!isProxy(kind) && !valid(remotePort))) {
     showEditorError(t("端口必须在 1–65535 之间。"));
     return;
   }
@@ -356,10 +365,22 @@ async function submitEditor() {
   await reload();
 }
 
-// ---- using a SOCKS proxy -------------------------------------------------------
+// ---- using a proxy -------------------------------------------------------------
 let useId = null;
 
-function snippetsFor(port) {
+function snippetsFor(v) {
+  const port = v.port;
+  if (v.kind === "http") {
+    const url = `http://127.0.0.1:${port}`;
+    return [
+      ["bash / zsh", `export http_proxy=${url} https_proxy=${url} HTTP_PROXY=${url} HTTPS_PROXY=${url}`],
+      ["PowerShell", `$env:HTTP_PROXY="${url}"; $env:HTTPS_PROXY="${url}"`],
+      ["cmd", `set HTTP_PROXY=${url}& set HTTPS_PROXY=${url}`],
+      ["git", `git config --global http.proxy ${url}`],
+      [t("git 取消"), "git config --global --unset http.proxy"],
+      ["curl", `curl -x ${url} https://example.com`],
+    ];
+  }
   const url = `socks5h://127.0.0.1:${port}`;
   return [
     ["bash / zsh", `export ALL_PROXY=${url} all_proxy=${url}`],
@@ -380,6 +401,9 @@ function renderUse() {
   $("use-title").textContent = t("使用「{name}」", { name: v.name });
   const button = $("sysproxy-toggle");
   const status = $("sysproxy-status");
+  // The system proxy setting we manage is the SOCKS one.
+  $("sysproxy-section").hidden = v.kind !== "socks";
+  $("socks5h-help").hidden = v.kind !== "socks";
   if (v.system_proxy) {
     status.textContent = t("系统代理当前指向此隧道（SOCKS 127.0.0.1:{port}）。停止隧道或退出程序时会自动恢复原来的设置。", { port: v.port });
     button.textContent = t("恢复原设置");
@@ -395,7 +419,7 @@ function renderUse() {
   }
   const list = $("snippets");
   list.replaceChildren();
-  for (const [label, code] of snippetsFor(v.port)) {
+  for (const [label, code] of snippetsFor(v)) {
     const copy = el("button", "btn small", t("复制"));
     copy.type = "button";
     copy.addEventListener("click", async () => {

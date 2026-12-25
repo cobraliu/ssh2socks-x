@@ -420,6 +420,7 @@ dialog .templates { margin-top: 6px; }
 .tag.on { color: var(--green); border-color: currentColor; background: transparent; }
 .use-section { padding: 12px 0; border-top: 1px solid var(--border); }
 .use-section:first-of-type { border-top: 0; padding-top: 0; }
+.use-section[hidden] + .use-section { border-top: 0; padding-top: 0; }
 .use-section .help { margin: 6px 0 0; }
 .use-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .snippets { display: grid; grid-template-columns: max-content 1fr auto; gap: 6px 10px; align-items: center; margin-top: 10px; }
