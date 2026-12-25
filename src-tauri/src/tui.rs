@@ -31,10 +31,17 @@ const LABEL_WIDTH: usize = 18;
 
 /// Run the terminal UI until the user quits. Returns the exit code.
 pub fn run() -> i32 {
-    platform::open_console();
+    let shown = platform::open_console(std::env::args().any(|a| a == "--here"));
     let prefs = i18n::load_prefs();
     if !prefs.lang.is_empty() {
         i18n::set_english(prefs.lang == "en");
+    }
+    if !shown {
+        platform::print_to_console(&tr!(
+            "\nssh2socks: 这里没有桌面（SSH 会话），无法另开窗口。请运行同一目录下的 ssh2socks-tui，\n或者：cmd /c \"ssh2socks.exe tui --here\"\n",
+            "\nssh2socks: no desktop here (an ssh session) to open a window on. Run ssh2socks-tui from the same folder,\nor: cmd /c \"ssh2socks.exe tui --here\"\n"
+        ));
+        return 2;
     }
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
         eprintln!(

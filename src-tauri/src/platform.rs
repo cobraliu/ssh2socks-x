@@ -13,23 +13,67 @@ pub fn hide_console(cmd: &mut Command) {
 pub fn hide_console(_cmd: &mut Command) {}
 
 /// A release build on Windows is a GUI program and starts without a
-/// console; the terminal UI gets a console window of its own. (Borrowing the
-/// shell's console does not work: the shell does not wait for a GUI program
-/// and would read the keys as well.)
+/// console, and the shell it was started from does not wait for it and
+/// keeps reading the keys. So the terminal UI gets a console window of its
+/// own, unless told to use the terminal it was started from (`here`, which
+/// `ssh2socks-tui.cmd` passes: a script is waited for).
+///
+/// False if there is nowhere to show it: over ssh a new window is invisible.
 #[cfg(windows)]
-pub fn open_console() {
+pub fn open_console(here: bool) -> bool {
+    use windows_sys::Win32::System::Console::{AllocConsole, AttachConsole, ATTACH_PARENT_PROCESS};
+    if here && unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } != 0 {
+        use_console();
+        return true;
+    }
+    if !on_desktop() {
+        return false;
+    }
+    // Fails when there already is a console (a debug build): keep that one.
+    if unsafe { AllocConsole() } != 0 {
+        OWN_CONSOLE.store(true, std::sync::atomic::Ordering::Relaxed);
+        use_console();
+    }
+    true
+}
+
+/// Whether a window opened by this process can be seen: not in an ssh
+/// session, which runs on a window station of its own without a display.
+#[cfg(windows)]
+fn on_desktop() -> bool {
+    use windows_sys::Win32::System::StationsAndDesktops::{
+        GetProcessWindowStation, GetUserObjectInformationW, UOI_FLAGS, USEROBJECTFLAGS,
+    };
+    const WSF_VISIBLE: u32 = 1;
+    if std::env::var_os("SSH_CONNECTION").is_some() || std::env::var_os("SSH_CLIENT").is_some() {
+        return false;
+    }
+    let mut flags = USEROBJECTFLAGS {
+        fInherit: 0,
+        fReserved: 0,
+        dwFlags: 0,
+    };
+    let known = unsafe {
+        GetUserObjectInformationW(
+            GetProcessWindowStation() as _,
+            UOI_FLAGS,
+            &mut flags as *mut USEROBJECTFLAGS as *mut _,
+            std::mem::size_of::<USEROBJECTFLAGS>() as u32,
+            std::ptr::null_mut(),
+        )
+    } != 0;
+    !known || flags.dwFlags & WSF_VISIBLE != 0
+}
+
+/// Point the standard handles at the console of this process. They are
+/// whatever the program was started with (none, a pipe, or handles that
+/// belong to another console); otherwise nothing is a terminal.
+#[cfg(windows)]
+fn use_console() {
     use std::os::windows::io::IntoRawHandle;
     use windows_sys::Win32::System::Console::{
-        AllocConsole, SetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+        SetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
     };
-    // Fails when there already is a console (a debug build): keep that one.
-    if unsafe { AllocConsole() } == 0 {
-        return;
-    }
-    OWN_CONSOLE.store(true, std::sync::atomic::Ordering::Relaxed);
-    // The standard handles are whatever the program was started with (none,
-    // or the launching shell's, which are not ours to use), so point them at
-    // the new console; otherwise nothing is a terminal and nothing shows.
     let open = |name: &str| {
         std::fs::OpenOptions::new()
             .read(true)
@@ -52,7 +96,9 @@ pub fn open_console() {
 }
 
 #[cfg(not(windows))]
-pub fn open_console() {}
+pub fn open_console(_here: bool) -> bool {
+    true
+}
 
 #[cfg(windows)]
 static OWN_CONSOLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -73,14 +119,26 @@ pub fn pause_console(_prompt: &str) {}
 /// Print to the terminal the program was started from (`--help`).
 #[cfg(windows)]
 pub fn print_to_console(text: &str) {
-    use std::io::Write;
-    use windows_sys::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::Console::{
+        AttachConsole, WriteConsoleW, ATTACH_PARENT_PROCESS,
+    };
     unsafe {
         AttachConsole(ATTACH_PARENT_PROCESS);
     }
     match std::fs::OpenOptions::new().write(true).open("CONOUT$") {
-        Ok(mut console) => {
-            let _ = console.write_all(text.as_bytes());
+        // As UTF-16: bytes would be read in the console's code page.
+        Ok(console) => {
+            let wide: Vec<u16> = text.encode_utf16().collect();
+            unsafe {
+                WriteConsoleW(
+                    console.as_raw_handle() as _,
+                    wide.as_ptr() as _,
+                    wide.len() as u32,
+                    std::ptr::null_mut(),
+                    std::ptr::null(),
+                );
+            }
         }
         Err(_) => print!("{text}"),
     }

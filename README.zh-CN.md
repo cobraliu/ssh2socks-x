@@ -63,7 +63,7 @@ ssh2socks --help
 - 窗口和终端界面管理的是同一批隧道，同一时间只能运行其中一个；退出终端界面（或关闭终端、`kill`）会停止全部隧道
 - SSH 配置和密钥的管理仍然只在窗口里
 - Linux 上这个文件仍然链接了 `libwebkit2gtk-4.1` 等库：没有图形界面的机器不需要显示器，但要装上这些库
-- Windows 的正式版是图形程序，`ssh2socks tui` 会另开一个控制台窗口
+- Windows：正式版是图形程序，`ssh2socks tui` 会另开一个控制台窗口。想留在当前终端里，或者通过 SSH 登录使用（那里开不了窗口），请运行安装目录下的 `ssh2socks-tui`；便携版用 `cmd /c "ssh2socks.exe tui --here"`
 - macOS：可执行文件在应用包里，`/Applications/ssh2socks.app/Contents/MacOS/ssh2socks tui`
 
 ## 运行要求

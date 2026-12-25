@@ -587,6 +587,7 @@ fn usage() -> String {
          Usage:\n  \
          ssh2socks            open the window\n  \
          ssh2socks tui        manage the tunnels in the terminal\n  \
+         ssh2socks-tui        the same on Windows, in this terminal (also over ssh)\n  \
          ssh2socks --hidden   start in the tray (used by the login item)\n  \
          ssh2socks --version\n  \
          ssh2socks --help\n",

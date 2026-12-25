@@ -63,7 +63,7 @@ ssh2socks --help
 - The window and the terminal UI manage the same tunnels, so only one of them can run at a time; quitting the terminal UI (or closing the terminal, or `kill`) stops every tunnel
 - SSH config and keys are still managed in the window only
 - On Linux the file is still linked against `libwebkit2gtk-4.1` and friends: a machine without a desktop needs no display, but does need those libraries installed
-- The Windows release build is a GUI program, so `ssh2socks tui` opens a console window of its own
+- Windows: the release build is a GUI program, so `ssh2socks tui` opens a console window of its own. To stay in the current terminal, or over ssh (where no window can be opened), run `ssh2socks-tui` from the install folder; with the portable exe use `cmd /c "ssh2socks.exe tui --here"`
 - macOS: the executable is inside the app bundle, `/Applications/ssh2socks.app/Contents/MacOS/ssh2socks tui`
 
 ## Requirements

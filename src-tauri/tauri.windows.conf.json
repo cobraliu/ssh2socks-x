@@ -1,0 +1,7 @@
+{
+  "bundle": {
+    "resources": {
+      "windows/ssh2socks-tui.cmd": "ssh2socks-tui.cmd"
+    }
+  }
+}
