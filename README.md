@@ -48,6 +48,24 @@ Written in Rust with Tauri v2. Installers and binaries are a few MB. Runs on Win
 - Each tunnel's ssh runs in its own Job Object (Windows) or process group (Linux / macOS). Stopping or retrying a tunnel also ends its `ProxyJump` / `ProxyCommand` helper processes, and everything is cleaned up on exit
 - If the app itself is killed or crashes: on Windows the Job Object still ends every ssh; on Linux / macOS, `SIGTERM` / `SIGINT` / `SIGHUP` are handled like Quit, and on the next launch any ssh left behind is stopped. It is only stopped when its pid, exact start time, name and boot all match what was recorded, so an unrelated process that reused the pid is never touched
 
+## Terminal UI
+
+The same executable also manages the tunnels in a terminal, without a desktop:
+
+```bash
+ssh2socks tui        # terminal UI
+ssh2socks --help
+```
+
+- The list shows each tunnel's state, what it forwards and the probe result; the log of the selected tunnel is below it
+- `↑↓` select, `Enter` start / stop, `S` / `X` start all / stop all, `a` add, `e` edit, `d` delete, `p` use as the system proxy, `PgUp` / `PgDn` scroll the log, `l` switch language, `q` quit
+- It shares `tunnels.json` with the window and behaves the same: auto reconnect, reconnect after sleep or a network change, jump host keys, `accept-new` under `Host *`, cleaning up leftover ssh processes
+- The window and the terminal UI manage the same tunnels, so only one of them can run at a time; quitting the terminal UI (or closing the terminal, or `kill`) stops every tunnel
+- SSH config and keys are still managed in the window only
+- On Linux the file is still linked against `libwebkit2gtk-4.1` and friends: a machine without a desktop needs no display, but does need those libraries installed
+- The Windows release build is a GUI program, so `ssh2socks tui` opens a console window of its own
+- macOS: the executable is inside the app bundle, `/Applications/ssh2socks.app/Contents/MacOS/ssh2socks tui`
+
 ## Requirements
 
 - An OpenSSH client (`ssh` on PATH). Windows 10/11 include one by default

@@ -12,6 +12,41 @@ pub fn hide_console(cmd: &mut Command) {
 #[cfg(not(windows))]
 pub fn hide_console(_cmd: &mut Command) {}
 
+/// A release build on Windows is a GUI program and starts without a
+/// console; the terminal UI gets a console window of its own. (Borrowing the
+/// shell's console does not work: the shell does not wait for a GUI program
+/// and would read the keys as well.)
+#[cfg(windows)]
+pub fn open_console() {
+    unsafe {
+        windows_sys::Win32::System::Console::AllocConsole();
+    }
+}
+
+#[cfg(not(windows))]
+pub fn open_console() {}
+
+/// Print to the terminal the program was started from (`--help`).
+#[cfg(windows)]
+pub fn print_to_console(text: &str) {
+    use std::io::Write;
+    use windows_sys::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+    unsafe {
+        AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+    match std::fs::OpenOptions::new().write(true).open("CONOUT$") {
+        Ok(mut console) => {
+            let _ = console.write_all(text.as_bytes());
+        }
+        Err(_) => print!("{text}"),
+    }
+}
+
+#[cfg(not(windows))]
+pub fn print_to_console(text: &str) {
+    print!("{text}");
+}
+
 /// An ssh process together with everything it starts: ProxyJump and
 /// ProxyCommand run as child processes of ssh, and killing only ssh leaves
 /// them running (and holding their connections) on Windows.

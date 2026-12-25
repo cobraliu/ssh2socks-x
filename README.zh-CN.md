@@ -48,6 +48,24 @@ Rust + Tauri v2 实现，安装包/可执行文件只有几 MB，支持 Windows�
 - 每条隧道的 ssh 放在独立的 Job Object（Windows）或进程组（Linux / macOS）中，停止或重试隧道时连同 `ProxyJump` / `ProxyCommand` 辅助进程一起结束，退出时清理全部子进程
 - 程序本身被强制结束或崩溃时：Windows 由 Job Object 保证 ssh 一并结束；Linux / macOS 把 `SIGTERM` / `SIGINT` / `SIGHUP` 当作“退出”处理，并在下次启动时清理残留的 ssh。只有 pid、精确启动时间、进程名和本次开机都与记录一致时才会结束该进程，pid 被其他程序复用时绝不会误杀
 
+## 终端界面（TUI）
+
+同一个可执行文件也能在终端里管理隧道，不需要桌面环境：
+
+```bash
+ssh2socks tui        # 终端界面
+ssh2socks --help
+```
+
+- 列表显示每条隧道的状态、转发内容和探测结果，下方是所选隧道的日志
+- `↑↓` 选择，`Enter` 启动 / 停止，`S` / `X` 全部启动 / 全部停止，`a` 新建，`e` 编辑，`d` 删除，`p` 设为系统代理，`PgUp` / `PgDn` 翻日志，`l` 切换语言，`q` 退出
+- 与窗口共用同一份 `tunnels.json`，自动重连、睡眠唤醒 / 换网重连、跳板机密钥、`Host *` 的 `accept-new`、残留 ssh 清理等行为完全一致
+- 窗口和终端界面管理的是同一批隧道，同一时间只能运行其中一个；退出终端界面（或关闭终端、`kill`）会停止全部隧道
+- SSH 配置和密钥的管理仍然只在窗口里
+- Linux 上这个文件仍然链接了 `libwebkit2gtk-4.1` 等库：没有图形界面的机器不需要显示器，但要装上这些库
+- Windows 的正式版是图形程序，`ssh2socks tui` 会另开一个控制台窗口
+- macOS：可执行文件在应用包里，`/Applications/ssh2socks.app/Contents/MacOS/ssh2socks tui`
+
 ## 运行要求
 
 - 系统自带 OpenSSH 客户端（`ssh` 在 PATH 中）；Windows 10/11 默认已安装

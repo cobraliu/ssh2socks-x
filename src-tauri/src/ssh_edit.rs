@@ -218,8 +218,8 @@ fn block_view(doc: &Doc, file: &Path, (start, end): (usize, usize)) -> HostBlock
         patterns: split_keyword(doc.lines[start].trim()).1,
         ..Default::default()
     };
-    for i in start + 1..end {
-        let raw = doc.lines[i].trim();
+    for line in &doc.lines[start + 1..end] {
+        let raw = line.trim();
         if raw.is_empty() || raw.starts_with('#') {
             continue;
         }

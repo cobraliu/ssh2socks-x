@@ -18,6 +18,7 @@ mod ssh_config;
 mod ssh_edit;
 mod store;
 mod sysproxy;
+mod tui;
 mod tunnel;
 #[cfg(windows)]
 mod winreg;
@@ -44,18 +45,18 @@ struct TrayReady(bool);
 // ---- commands -----------------------------------------------------------
 
 #[derive(Deserialize)]
-struct TunnelInput {
-    id: Option<String>,
-    name: String,
-    host: String,
-    kind: TunnelKind,
-    port: u16,
-    remote_port: u16,
-    target_host: String,
-    probe_url: String,
-    auto_reconnect: bool,
+pub(crate) struct TunnelInput {
+    pub id: Option<String>,
+    pub name: String,
+    pub host: String,
+    pub kind: TunnelKind,
+    pub port: u16,
+    pub remote_port: u16,
+    pub target_host: String,
+    pub probe_url: String,
+    pub auto_reconnect: bool,
     #[serde(default)]
-    auto_start: bool,
+    pub auto_start: bool,
 }
 
 #[tauri::command]
@@ -80,6 +81,12 @@ fn default_probe_url() -> &'static str {
 
 #[tauri::command]
 fn save_tunnel(mgr: Mgr, input: TunnelInput) -> Result<(), String> {
+    mgr.upsert(check_tunnel(input)?)
+}
+
+/// Validate what the user entered (in the window or the terminal UI) and
+/// fill in the defaults.
+pub(crate) fn check_tunnel(input: TunnelInput) -> Result<Tunnel, String> {
     let name = input.name.trim().to_string();
     let host = input.host.trim().to_string();
     if host.is_empty() {
@@ -111,7 +118,7 @@ fn save_tunnel(mgr: Mgr, input: TunnelInput) -> Result<(), String> {
         "" => DEFAULT_PROBE_URL.to_string(),
         url => url.to_string(),
     };
-    mgr.upsert(Tunnel {
+    Ok(Tunnel {
         name,
         host,
         kind: input.kind,
@@ -525,7 +532,81 @@ fn quit_on_signals(app: AppHandle) {
     });
 }
 
+/// Held for as long as this process manages the tunnels. The window and
+/// the terminal UI are separate processes working on the same tunnel list,
+/// ports and system proxy, so only one of them may run at a time.
+static INSTANCE_LOCK: std::sync::OnceLock<std::fs::File> = std::sync::OnceLock::new();
+
+/// False if another copy (window or terminal UI) already holds the lock.
+pub(crate) fn lock_instance() -> bool {
+    let dir = store::config_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let Ok(file) = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join("instance.lock"))
+    else {
+        return true;
+    };
+    // A file system without locks must not keep the app from starting.
+    if let Err(std::fs::TryLockError::WouldBlock) = file.try_lock() {
+        return false;
+    }
+    let _ = INSTANCE_LOCK.set(file);
+    true
+}
+
+/// Startup chores shared by the window and the terminal UI.
+pub(crate) fn housekeeping() {
+    #[cfg(unix)]
+    {
+        let n = reaper::init(&store::config_dir());
+        if n > 0 {
+            eprintln!("ssh2socks: stopped {n} ssh process(es) left by an earlier run");
+        }
+    }
+    // A system proxy left pointing at us by a crashed run.
+    sysproxy::recover();
+    // Jump hosts only see ssh_config, not our command-line options.
+    if let Some(config) = ssh_edit::main_config() {
+        match ssh_edit::ensure_accept_new(&config) {
+            Ok(ssh_edit::AcceptNew::Other(v)) => eprintln!(
+                "ssh2socks: keeping StrictHostKeyChecking {v} in {}",
+                config.display()
+            ),
+            Err(e) => eprintln!("ssh2socks: {e}"),
+            Ok(_) => {}
+        }
+    }
+}
+
+fn usage() -> String {
+    format!(
+        "ssh2socks {}\n\n\
+         Usage:\n  \
+         ssh2socks            open the window\n  \
+         ssh2socks tui        manage the tunnels in the terminal\n  \
+         ssh2socks --hidden   start in the tray (used by the login item)\n  \
+         ssh2socks --version\n  \
+         ssh2socks --help\n",
+        env!("CARGO_PKG_VERSION")
+    )
+}
+
 fn main() {
+    match std::env::args().nth(1).as_deref() {
+        Some("tui" | "--tui") => std::process::exit(tui::run()),
+        Some("-h" | "--help" | "help") => platform::print_to_console(&usage()),
+        Some("-V" | "--version") => {
+            platform::print_to_console(&format!("ssh2socks {}\n", env!("CARGO_PKG_VERSION")))
+        }
+        // Anything else (`--hidden`, what the OS adds) starts the window.
+        _ => gui(),
+    }
+}
+
+fn gui() {
     let app = tauri::Builder::default()
         // Launching again (e.g. while it hides in the tray after login)
         // shows the running copy instead of starting a second one.
@@ -533,28 +614,20 @@ fn main() {
             show_main_window(app);
         }))
         .setup(|app| {
+            if !lock_instance() {
+                eprintln!(
+                    "ssh2socks: {}",
+                    tr!(
+                        "ssh2socks 已经在运行（多半是终端界面 ssh2socks tui），请先退出它。",
+                        "ssh2socks is already running (most likely the terminal UI, ssh2socks tui). Quit it first."
+                    )
+                );
+                std::process::exit(1);
+            }
+            housekeeping();
             #[cfg(unix)]
-            {
-                let n = reaper::init(&store::config_dir());
-                if n > 0 {
-                    eprintln!("ssh2socks: stopped {n} ssh process(es) left by an earlier run");
-                }
-                quit_on_signals(app.handle().clone());
-            }
-            // A system proxy left pointing at us by a crashed run.
-            sysproxy::recover();
+            quit_on_signals(app.handle().clone());
             autostart::refresh();
-            // Jump hosts only see ssh_config, not our command-line options.
-            if let Some(config) = ssh_edit::main_config() {
-                match ssh_edit::ensure_accept_new(&config) {
-                    Ok(ssh_edit::AcceptNew::Other(v)) => eprintln!(
-                        "ssh2socks: keeping StrictHostKeyChecking {v} in {}",
-                        config.display()
-                    ),
-                    Err(e) => eprintln!("ssh2socks: {e}"),
-                    Ok(_) => {}
-                }
-            }
             let mgr = Manager::new(Some(app.handle().clone()), store::load());
             app.manage(Arc::clone(&mgr));
             let prefs = i18n::load_prefs();
